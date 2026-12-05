@@ -51,32 +51,42 @@ class SwerveModule:
         drive_config.closedLoop.pid(0.0020645, 0.0, 0.0)
         drive_config.closedLoop.outputRange(-1.0, 1.0)
         drive_config.openLoopRampRate(0.05)
-
+        # Drive motor: NEO built-in encoder
         wheel_circ_m = units.inchesToMeters(4.0) * math.pi
+
         drive_config.encoder.positionConversionFactor(wheel_circ_m / 6.75)
-        drive_config.encoder.velocityConversionFactor(
-            (wheel_circ_m / 6.75) / 60.0
-        )
+        drive_config.encoder.velocityConversionFactor((wheel_circ_m / 6.75) / 60.0)
+
+# Steering motor: NEO built-in encoder
+# Leave conversion factors at their defaults if using CANcoder feedback
 
         # Angle Configuration
         angle_config = rev.SparkMaxConfig()
         angle_config.smartCurrentLimit(15)
         angle_config.closedLoop.pid(0.01, 0.0, 0.0)
         angle_config.openLoopRampRate(0.05)
-        angle_config.encoder.positionConversionFactor((2.0 * math.pi) / 12.8)
-        angle_config.encoder.velocityConversionFactor(
-            ((2.0 * math.pi) / 12.8) / 60.0
-        )
-
+        # Drive motor: NEO built-in encoder
+    
+      # self.drive_motor.configure(
+        #     drive_config,
+        #     rev.ResetMode.kResetSafeParameters,
+        #     rev.PersistMode.kPersistParameters,
+        # )
+        # self.angle_motor.configure(
+        #     angle_config,
+        #     rev.ResetMode.kResetSafeParameters,
+        #     rev.PersistMode.kPersistParameters,
+        # )
         self.drive_motor.configure(
             drive_config,
             rev.ResetMode.kResetSafeParameters,
             rev.PersistMode.kPersistParameters,
-        )
+)
+
         self.angle_motor.configure(
-            angle_config,
-            rev.ResetMode.kResetSafeParameters,
-            rev.PersistMode.kPersistParameters,
+             angle_config,
+             rev.ResetMode.kResetSafeParameters,
+             rev.PersistMode.kPersistParameters,
         )
 
         self.drive_encoder = self.drive_motor.getEncoder()
@@ -86,18 +96,15 @@ class SwerveModule:
 
     def set_desired_state(self, state: SwerveModuleState):
         current_angle = Rotation2d(self.angle_encoder.getPosition())
-        optimized_state = SwerveModuleState.optimize(state, current_angle)
-
-        optimized_state.speedMetersPerSecondsp *= optimized_state.angle.cosine(
-            current_angle
-        )
-
+        # 1. Optimize the state in place (do not assign it to a new variable)
+        state.optimize(current_angle)
+        state.cosineScale(current_angle)
         self.drive_closed_loop.setReference(
-            optimized_state.speedMetersPerSecond,
+            state.speed,
             rev.SparkBase.ControlType.kVelocity,
         )
         self.angle_closed_loop.setReference(
-            optimized_state.angle.radians(),
+            state.angle.radians(),
             rev.SparkBase.ControlType.kPosition,
         )
 
@@ -141,7 +148,7 @@ class SwerveSubsystem(Subsystem):
 
         self.modules = [
             SwerveModule(41, 42, 43, 296.631, False),  # Front Left
-            SwerveModule(51, 52, 53, 0.0, False),  # Front Right
+            SwerveModule(31, 32, 33, 0.0, False),  # Front Right
             SwerveModule(11, 12, 13, 190.986, False),  # Back Left
             SwerveModule(21, 22, 23, 96.328, True),  # Back Right
         ]
@@ -209,7 +216,7 @@ class SwerveSubsystem(Subsystem):
 
         if abs(rawDiff) >= self.headingThreshold.degrees():
             self.setHeading(
-                self.currentHeading.rotateBy(self.headingOffset.times(-1))
+                self.currentHeading.rotateBy(self.headingOffset.degrees(-360))
             )
             self.robotYawPublisher.set(self.currentHeading.degrees())
             self.prevHeading = self.currentHeading
@@ -235,7 +242,7 @@ class SwerveSubsystem(Subsystem):
                 else ChassisSpeeds(translation.x, translation.y, rotation)
             )
 
-        states = self.kinematics.toModuleStates(chassisSpeeds)
+        states = self.kinematics.toSwerveModuleStates(chassisSpeeds)
         SwerveDrive4Kinematics.desaturateWheelSpeeds(states, Constants.MAX_SPEED)
 
         for i, module in enumerate(self.modules):
@@ -275,7 +282,7 @@ class SwerveSubsystem(Subsystem):
             else rev.SparkBaseConfig.IdleMode.kCoast
         )
         for m in self.modules:
-            config = rev.SparkBaseConfig().idleMode(idle_mode)
+            config = rev.SparkBaseConfig().IdleMode(idle_mode)
             m.drive_motor.configure(
                 config,
                 rev.ResetMode.kNoResetSafeParameters,
